@@ -1,0 +1,54 @@
+name: jusnity-installer-reentry-lab
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: lab_loans
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: lab_pg_root_demo_pass_change_me
+    volumes:
+      - ./db/01_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./db/02_seed.sql:/docker-entrypoint-initdb.d/02_seed.sql:ro
+      - loan-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d lab_loans"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    networks: [storage]
+
+  app:
+    build: ./app
+    environment:
+      DATABASE_URL: postgresql://loan_app:loan_app_demo_pass@db:5432/lab_loans
+      LAB_MEMBER_A_TOKEN: ${LAB_MEMBER_A_TOKEN:-lab-member-a-demo-token}
+      LAB_MEMBER_B_TOKEN: ${LAB_MEMBER_B_TOKEN:-lab-member-b-demo-token}
+      LAB_OPERATOR_TOKEN: ${LAB_OPERATOR_TOKEN:-lab-operator-demo-token}
+    depends_on:
+      db:
+        condition: service_healthy
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [edge, storage]
+
+  gateway:
+    image: nginx:1.28-alpine
+    user: nginx
+    volumes:
+      - ./gateway/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - app
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ports:
+      - "127.0.0.1:${LAB_PORT:-50200}:8080"
+    networks: [edge]
+
+networks:
+  edge: {}
+  storage:
+    internal: true
+
+volumes:
+  loan-data: {}
