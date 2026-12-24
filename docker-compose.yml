@@ -1,4 +1,4 @@
-name: jusnity-installer-reentry-lab
+name: jusnity-installer-reentry-lab-main
 
 services:
   db:

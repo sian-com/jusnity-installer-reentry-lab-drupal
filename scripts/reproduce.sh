@@ -56,6 +56,15 @@ def settings():
     return json.loads(compose("exec", "-T", "app", "python", "-c", code))
 
 
+def make_read_only():
+    """前の実行で書き換えられる権限になっていても、app の実行ユーザーの権限で配布時の 0444 へ戻す。"""
+    code = ("import os\ntry: os.chmod('/app/config/site.json', 0o444)\n"
+            "except OSError as e: print('could not reset the mode:', e)")
+    note = compose("exec", "-T", "app", "python", "-c", code)
+    if note:
+        print(f"  {note}")
+
+
 def state(body):
     return body.get("setup") if isinstance(body, dict) else None
 
@@ -98,9 +107,12 @@ def run():
     print("REPRODUCED Layer 2: the setup record alone decides whether the site is installed")
 
     print("=== [3] Layer 3: the app itself unlocks and rewrites the read-only settings file ===", flush=True)
+    make_read_only()  # 2回目以降の実行でも、読み取り専用の状態から確かめる
     before, title = settings(), "演習で書き換えた名前 " + secrets.token_hex(4)
     st, b = call("POST", "/setup/site", payload={"site_title": title, "time_zone": "Asia/Tokyo"})
     after = settings()
+    if before["mode"] != "0o444":
+        raise Failed(f"the settings file should be read-only (0o444) before this check, but its mode is {before['mode']}")
     if st != 200 or state(b) != "updated" or title not in after["text"] or before["owner"] != before["running_as"]:
         raise Failed(f"the settings file was not rewritten (HTTP {st} {b}, mode {before['mode']} -> {after['mode']})")
     print(f"  owner uid {before['owner']} = running uid {before['running_as']}, mode {before['mode']} -> {after['mode']}, new title: {title}")
